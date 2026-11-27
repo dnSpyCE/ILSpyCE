@@ -17,6 +17,7 @@
 // DEALINGS IN THE SOFTWARE.
 
 using System;
+using System.Collections.Generic;
 using ICSharpCode.NRefactory.CSharp;
 
 namespace ICSharpCode.Decompiler.Ast.Transforms {
@@ -34,7 +35,8 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 	{
 		public static IAstTransformPoolObject[] CreatePipeline(DecompilerContext context)
 		{
-			return new IAstTransformPoolObject[] {
+			var transforms = new List<IAstTransformPoolObject> {
+				new RemoveDeadNullStores(), // obfuscator cleanup stores confuse DeclareVariables/DelegateConstruction
 				new PushNegation(),
 				new DelegateConstruction(context),
 				new PatternStatementTransform(context),
@@ -42,14 +44,18 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 				new IntroduceUnsafeModifier(),
 				new AddCheckedBlocks(),
 				new DeclareVariables(context), // should run after most transforms that modify statements
+				new RepairBrokenAwaits(), // needs the declarations created by DeclareVariables
 				new ConvertConstructorCallIntoInitializer(context), // must run after DeclareVariables
 				new DecimalConstantTransform(),
+				new AddNullArgumentCasts(), // must run before IntroduceUsingDeclarations
 				new IntroduceUsingDeclarations(context),
 				new IntroduceExtensionMethods(context), // must run after IntroduceUsingDeclarations
 				new IntroduceQueryExpressions(context), // must run after IntroduceExtensionMethods
 				new CombineQueryExpressions(context),
-				new FlattenSwitchBlocks(), 
+				new FlattenSwitchBlocks(),
+				new AutoRefactorTransform(), // no-op unless DecompilerSettings.AutoRefactorCode is set
 			};
+			return transforms.ToArray();
 		}
 		
 		public static void RunTransformationsUntil(AstNode node, Predicate<IAstTransform> abortCondition, DecompilerContext context)

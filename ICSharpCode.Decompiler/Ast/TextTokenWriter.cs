@@ -50,7 +50,7 @@ namespace ICSharpCode.Decompiler.Ast {
 			if (BoxedTextColor.Text.Equals(data))
 				data = context.MetadataTextColorProvider.GetColor(identifier.AnnotationVT<TextColor>() ?? identifier.Annotation<object>());
 
-			var escapedName = IdentifierEscaper.Escape(identifier.Name);
+			var escapedName = IdentifierEscaper.Escape(IdentifierEscaper.ToValidIdentifier(identifier.Name));
 			if (!BoxedTextColor.Keyword.Equals(data) && (identifier.IsVerbatim || CSharpOutputVisitor.IsKeyword(identifier.Name, identifier))) {
 				escapedName = "@" + escapedName;
 			}

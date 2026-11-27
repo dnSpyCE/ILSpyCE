@@ -579,6 +579,20 @@ namespace ICSharpCode.Decompiler {
 		}
 		bool insertParenthesesForReadability = true;
 
+		/// <summary>
+		/// Experimental: run extra conservative code refactorings on the generated C# AST.
+		/// </summary>
+		public bool AutoRefactorCode {
+			get { return autoRefactorCode; }
+			set {
+				if (autoRefactorCode != value) {
+					autoRefactorCode = value;
+					OnPropertyChanged(nameof(AutoRefactorCode));
+				}
+			}
+		}
+		bool autoRefactorCode = false;
+
 		CSharpFormattingOptions csharpFormattingOptions;
 
 		public CSharpFormattingOptions CSharpFormattingOptions {
@@ -664,6 +678,7 @@ namespace ICSharpCode.Decompiler {
 			if (HexadecimalNumbers != other.HexadecimalNumbers) return false;
 			if (EmitCalliAsInvocationExpression != other.EmitCalliAsInvocationExpression) return false;
 			if (InsertParenthesesForReadability != other.InsertParenthesesForReadability) return false;
+			if (AutoRefactorCode != other.AutoRefactorCode) return false;
 			if (!CSharpFormattingOptions.Equals(other.CSharpFormattingOptions)) return false;
 
 			return true;
@@ -712,6 +727,7 @@ namespace ICSharpCode.Decompiler {
 				h ^= HexadecimalNumbers				? 0 : 0x00000002U;
 				h ^= EmitCalliAsInvocationExpression ? 0 : 0x00000004U;
 				h ^= InsertParenthesesForReadability ? 0 : 0x00000008U;
+				h ^= AutoRefactorCode			? 0 : 0x00000010U;
 
 				for (int i = 0; i < decompilationObjects.Length; i++)
 					h ^= (uint)decompilationObjects[i] << (i * 8);
@@ -768,6 +784,7 @@ namespace ICSharpCode.Decompiler {
 			other.HexadecimalNumbers = this.HexadecimalNumbers;
 			other.EmitCalliAsInvocationExpression = this.EmitCalliAsInvocationExpression;
 			other.InsertParenthesesForReadability = this.InsertParenthesesForReadability;
+			other.AutoRefactorCode = this.AutoRefactorCode;
 			if (!this.CSharpFormattingOptions.Equals(other.CSharpFormattingOptions)) {
 				this.CSharpFormattingOptions.CopyTo(other.CSharpFormattingOptions);
 				other.OnPropertyChanged(nameof(other.CSharpFormattingOptions));

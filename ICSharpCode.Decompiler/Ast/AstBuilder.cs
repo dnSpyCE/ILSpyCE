@@ -1707,18 +1707,28 @@ namespace ICSharpCode.Decompiler.Ast {
 			case DecompiledBodyKind.Empty:
 				bs = new BlockStatement();
 				if (method.IsInstanceConstructor) {
-					var baseCtor = GetBaseConstructorForEmptyBody(method);
-					if (baseCtor != null) {
-						var methodSig = GetMethodBaseSig(method.DeclaringType.BaseType, baseCtor.MethodSig);
-						var args = new List<Expression>(methodSig.Params.Count);
-						for (var i = 0; i < baseCtor.Parameters.Count; i++) {
-							var parameter = baseCtor.Parameters[i];
-							if (parameter.IsHiddenThisParameter)
-								continue;
-							args.Add(new DefaultValueExpression(ConvertType(methodSig.Params[parameter.MethodSigIndex], stringBuilder, parameter.ParamDef)));
+					// Stubs are compiled together with the edited member (Edit Method / Edit Class), so the
+					// base constructor call must be a real C# initializer. 'base..ctor(...)' isn't valid C#
+					// and makes the whole document fail with CS1001 (identifier expected).
+					if (!method.DeclaringType.IsValueType) {
+						var baseCtor = GetBaseConstructorForEmptyBody(method);
+						if (baseCtor != null) {
+							var methodSig = GetMethodBaseSig(method.DeclaringType.BaseType, baseCtor.MethodSig);
+							var args = new List<Expression>(methodSig.Params.Count);
+							for (var i = 0; i < baseCtor.Parameters.Count; i++) {
+								var parameter = baseCtor.Parameters[i];
+								if (parameter.IsHiddenThisParameter)
+									continue;
+								args.Add(new DefaultValueExpression(ConvertType(methodSig.Params[parameter.MethodSigIndex], stringBuilder, parameter.ParamDef)));
+							}
+							if (args.Count > 0 && methodNode is ConstructorDeclaration ctorDeclaration) {
+								var initializer = new ConstructorInitializer {
+									ConstructorInitializerType = ConstructorInitializerType.Base
+								};
+								initializer.Arguments.AddRange(args);
+								ctorDeclaration.Initializer = initializer;
+							}
 						}
-						var stmt = new ExpressionStatement(new InvocationExpression(new MemberReferenceExpression(new BaseReferenceExpression(), method.Name), args));
-						bs.Statements.Add(stmt);
 					}
 					if (method.DeclaringType.IsValueType && !method.DeclaringType.IsEnum) {
 						for (int i = 0; i < method.DeclaringType.Fields.Count; i++) {
@@ -2198,6 +2208,9 @@ namespace ICSharpCode.Decompiler.Ast {
 		static readonly UTF8String debuggerHiddenAttributeString = new UTF8String("DebuggerHiddenAttribute");
 		static readonly UTF8String asyncStateMachineAttributeString = new UTF8String("AsyncStateMachineAttribute");
 		static readonly UTF8String iteratorStateMachineAttributeString = new UTF8String("IteratorStateMachineAttribute");
+		static readonly UTF8String nullableAttributeString = new UTF8String("NullableAttribute");
+		static readonly UTF8String nullableContextAttributeString = new UTF8String("NullableContextAttribute");
+		static readonly UTF8String tupleElementNamesAttributeString = new UTF8String("TupleElementNamesAttribute");
 		static readonly UTF8String isReadOnlyAttributeString = new UTF8String("IsReadOnlyAttribute");
 		static readonly UTF8String isByRefLikeAttributeString = new UTF8String("IsByRefLikeAttribute");
 		static readonly UTF8String obsoleteAttributeString = new UTF8String("ObsoleteAttribute");
@@ -2221,6 +2234,15 @@ namespace ICSharpCode.Decompiler.Ast {
 					var attributeType = customAttribute.AttributeType;
 					if (attributeType == null)
 						continue;
+					if (attributeType.Compare(systemRuntimeCompilerServicesString, nullableAttributeString) ||
+						attributeType.Compare(systemRuntimeCompilerServicesString, nullableContextAttributeString) ||
+						attributeType.Compare(systemRuntimeCompilerServicesString, tupleElementNamesAttributeString)) {
+						// C# 8 nullable metadata and tuple element names. This decompiler doesn't understand
+						// nullable annotations, and the C# compiler rejects explicit references to these
+						// attributes (CS8138) and to the internal nullable attribute types (CS0122/CS0246),
+						// which breaks the source compiled by the Edit Method / Edit Class dialogs.
+						continue;
+					}
 					if (attributeType.Compare(systemRuntimeCompilerServicesString, extensionAttributeString)) {
 						// don't show the ExtensionAttribute (it's converted to the 'this' modifier)
 						continue;

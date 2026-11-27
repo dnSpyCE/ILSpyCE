@@ -39,6 +39,9 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 		readonly List<NamespaceRef> namespaceRefList = new List<NamespaceRef>();
 		ModuleDef lastCheckedModule;
 		readonly Dictionary<AssemblyDef, bool> friendAssemblyCache = new Dictionary<AssemblyDef, bool>();
+		HashSet<string> namespacesInModule;
+		HashSet<string> namespaceSimpleNamesInModule;
+		ModuleDef namespacesInModuleOwner;
 
 		public IntroduceUsingDeclarations(DecompilerContext context)
 		{
@@ -148,6 +151,48 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 				return cachedValue;
 
 			return friendAssemblyCache[assemblyDef] = context.CurrentModule.Assembly.IsFriendAssemblyOf(assemblyDef);
+		}
+
+		/// <summary>
+		/// Returns true if the given full name is a namespace of the current module.
+		/// </summary>
+		bool IsNamespaceName(string ns) {
+			if (string.IsNullOrEmpty(ns) || context.CurrentModule is null)
+				return false;
+			EnsureNamespacesInModule();
+			return namespacesInModule.Contains(ns);
+		}
+
+		/// <summary>
+		/// Returns true if the last part of a namespace of the current module equals <paramref name="name"/>.
+		/// Used as a cheap filter before doing the full name lookups.
+		/// </summary>
+		bool IsNamespaceSimpleName(string name) {
+			if (string.IsNullOrEmpty(name) || context.CurrentModule is null)
+				return false;
+			EnsureNamespacesInModule();
+			return namespaceSimpleNamesInModule.Contains(name);
+		}
+
+		void EnsureNamespacesInModule() {
+			if (namespacesInModule != null && namespacesInModuleOwner == context.CurrentModule)
+				return;
+			var set = new HashSet<string>(StringComparer.Ordinal);
+			var simpleNames = new HashSet<string>(StringComparer.Ordinal);
+			foreach (var type in context.CurrentModule.GetTypes()) {
+				string n = UTF8String.ToSystemStringOrEmpty(type.Namespace);
+				while (!string.IsNullOrEmpty(n)) {
+					set.Add(n);
+					int index = n.LastIndexOf('.');
+					simpleNames.Add(index < 0 ? n : n.Substring(index + 1));
+					if (index < 0)
+						break;
+					n = n.Substring(0, index);
+				}
+			}
+			namespacesInModule = set;
+			namespaceSimpleNamesInModule = simpleNames;
+			namespacesInModuleOwner = context.CurrentModule;
 		}
 
 		readonly struct NamespaceRef : IEquatable<NamespaceRef> {
@@ -527,7 +572,8 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 					return null;
 				var sb = transform.stringBuilder;
 				var nss = tr.GetNamespace(sb);
-				if (IsAmbiguous(nss, tr.GetName(sb))) {
+				string name = tr.GetName(sb);
+				if (IsAmbiguous(nss, name) || IsShadowedByNamespace(name)) {
 					AstType ns;
 					if (string.IsNullOrEmpty(nss)) {
 						ns = new SimpleType("global").WithAnnotation(BoxedTextColor.Keyword);
@@ -571,6 +617,29 @@ namespace ICSharpCode.Decompiler.Ast.Transforms {
 				base.VisitTypeReferenceExpression(typeReferenceExpression, data);
 				isWithinTypeReferenceExpression = false;
 				return null;
+			}
+
+			/// <summary>
+			/// Returns true if a namespace with the same simple name is in scope. C# resolves namespace
+			/// members (which include child namespaces) before the types imported by using directives,
+			/// so e.g. inside <c>namespace OpenNEL</c> the name <c>Type</c> refers to the
+			/// <c>OpenNEL.Type</c> namespace and not to <c>System.Type</c>.
+			/// </summary>
+			bool IsShadowedByNamespace(string name)
+			{
+				if (string.IsNullOrEmpty(name))
+					return false;
+				// Cheap filter: only a name that equals a namespace's last part can be shadowed by it
+				if (!transform.IsNamespaceSimpleName(name))
+					return false;
+				string ns = currentNamespace;
+				while (!string.IsNullOrEmpty(ns)) {
+					if (transform.IsNamespaceName(ns + "." + name))
+						return true;
+					int index = ns.LastIndexOf('.');
+					ns = index < 0 ? null : ns.Substring(0, index);
+				}
+				return transform.IsNamespaceName(name);
 			}
 
 			bool IsAmbiguous(string ns, string name)
