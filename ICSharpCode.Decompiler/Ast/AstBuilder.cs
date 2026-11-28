@@ -990,7 +990,11 @@ namespace ICSharpCode.Decompiler.Ast {
 		{
 			Modifiers modifiers = Modifiers.None;
 			if (typeDef.IsNestedPrivate) {
-				if (context.Settings.MemberAddPrivateModifier)
+				// Compiler generated closure types are referenced by local function signatures,
+				// so a private type would trigger CS0051 (inconsistent accessibility).
+				if (context.Settings.AutoRefactorCode && typeDef.IsCompilerGenerated())
+					modifiers |= Modifiers.Internal;
+				else if (context.Settings.MemberAddPrivateModifier)
 					modifiers |= Modifiers.Private;
 			} else if (typeDef.IsNotPublic) {
 				if (context.Settings.TypeAddInternalModifier)
@@ -2427,6 +2431,13 @@ namespace ICSharpCode.Decompiler.Ast {
 				return CreateTypeOfExpression(sig.ToTypeDefOrRef(), sb);
 			if (argument.Value is UTF8String utf8String)
 				return new PrimitiveExpression(utf8String.String);
+			// If the enum couldn't be resolved (eg. missing reference assemblies when decompiling a
+			// .NET app from a folder that only contains its own dll), print an explicit cast so the
+			// attribute argument still compiles, eg. CharSet = (CharSet)1.
+			if (argument.Type is TypeSig argumentSig && argumentSig.IsValueType && !(argumentSig is CorLibTypeSig) &&
+				(argument.Value is byte || argument.Value is sbyte || argument.Value is short || argument.Value is ushort ||
+				 argument.Value is int || argument.Value is uint || argument.Value is long || argument.Value is ulong))
+				return new PrimitiveExpression(argument.Value).CastTo(ConvertType(argument.Type, sb));
 			return new PrimitiveExpression(argument.Value);
 		}
 		#endregion
