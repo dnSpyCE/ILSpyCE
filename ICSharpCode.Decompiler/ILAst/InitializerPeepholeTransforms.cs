@@ -38,6 +38,36 @@ namespace ICSharpCode.Decompiler.ILAst
 			ITypeDefOrRef elementType;
 			ILExpression lengthExpr;
 			int arrayLength;
+			// Roslyn emits array initializers as "newarr T; dup; ldtoken f; call RuntimeHelpers.InitializeArray".
+			// After ILAst inlining the store is nested in the call, so also handle
+			// "call InitializeArray(stloc v (newarr T N), ldtoken f)".
+			{
+				ILVariable v4;
+				IMethod methodRef;
+				ILExpression arg1, arg2;
+				IField fieldRef;
+				if (expr.Match(ILCode.Call, out methodRef, out arg1, out arg2) &&
+					IsInitializeArrayHelper(methodRef) &&
+					arg1.Match(ILCode.Stloc, out v4, out newarrExpr) &&
+					newarrExpr.Match(ILCode.Newarr, out elementType, out lengthExpr) &&
+					lengthExpr.Match(ILCode.Ldc_I4, out arrayLength) &&
+					arrayLength > 0 &&
+					arg2.Match(ILCode.Ldtoken, out fieldRef)) {
+					FieldDef fieldDef = fieldRef.ResolveFieldWithinSameModule();
+					if (fieldDef != null && fieldDef.InitialValue != null) {
+						var newArr = new ILExpression[Math.Min(context.Settings.MaxArrayElements, arrayLength)];
+						if (DecodeArrayInitializer(elementType.ToTypeSig(), fieldDef.InitialValue, newArr)) {
+							var arrayType = new ArraySig(elementType.ToTypeSig(), 1, new uint[1], new int[1]);
+							arrayType.Sizes[0] = (uint)(newArr.Length + 1);
+							var newStloc = new ILExpression(ILCode.Stloc, v4, new ILExpression(ILCode.InitArray, arrayType.ToTypeDefOrRef(), newArr));
+							if (context.CalculateILSpans)
+								body[pos].AddSelfAndChildrenRecursiveILSpans(newStloc.ILSpans);
+							body[pos] = newStloc;
+							return true;
+						}
+					}
+				}
+			}
 			if (expr.Match(ILCode.Stloc, out v, out newarrExpr) &&
 			    newarrExpr.Match(ILCode.Newarr, out elementType, out lengthExpr) &&
 			    lengthExpr.Match(ILCode.Ldc_I4, out arrayLength) &&
@@ -148,9 +178,7 @@ namespace ICSharpCode.Decompiler.ILAst
 			ILExpression methodArg2;
 			IField fieldRef;
 			if (body.ElementAtOrDefault(pos).Match(ILCode.Call, out methodRef, out methodArg1, out methodArg2) &&
-				methodRef.Name == nameInitializeArray &&
-				methodRef.DeclaringType != null &&
-				FullNameFactory.FullName(methodRef.DeclaringType, false, null, sb.Clear()) == "System.Runtime.CompilerServices.RuntimeHelpers" &&
+				IsInitializeArrayHelper(methodRef) &&
 			    methodArg1.Match(ILCode.Ldloc, out v2) &&
 			    array == v2 &&
 			    methodArg2.Match(ILCode.Ldtoken, out fieldRef))
@@ -173,6 +201,14 @@ namespace ICSharpCode.Decompiler.ILAst
 			return false;
 		}
 		static readonly UTF8String nameInitializeArray = new UTF8String("InitializeArray");
+
+		static bool IsInitializeArrayHelper(IMethod methodRef)
+		{
+			if (methodRef == null || methodRef.Name != nameInitializeArray || methodRef.DeclaringType == null)
+				return false;
+			var sbName = new System.Text.StringBuilder();
+			return FullNameFactory.FullName(methodRef.DeclaringType, false, null, sbName) == "System.Runtime.CompilerServices.RuntimeHelpers";
+		}
 
 		static bool DecodeArrayInitializer(TypeSig elementTypeRef, byte[] initialValue, ILExpression[] output)
 		{

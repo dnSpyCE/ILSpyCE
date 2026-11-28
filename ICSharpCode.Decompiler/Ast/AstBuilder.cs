@@ -202,7 +202,7 @@ namespace ICSharpCode.Decompiler.Ast {
 				if (settings.ForceShowAllMembers)
 					return false;
 				if (type.DeclaringType != null) {
-					if (settings.AnonymousMethods && IsClosureType(type))
+					if (settings.AnonymousMethods && !settings.AutoRefactorCode && IsClosureType(type))
 						return true;
 					if (settings.YieldReturn && YieldReturnDecompiler.IsCompilerGeneratorEnumerator(type))
 						return true;
