@@ -2300,7 +2300,7 @@ namespace ICSharpCode.Decompiler.Ast {
 					else {
 						if (customAttribute.HasConstructorArguments) {
 							for (int i = 0; i < customAttribute.ConstructorArguments.Count; i++)
-								attribute.Arguments.Add(ConvertArgumentValue(customAttribute.ConstructorArguments[i], sb));
+								attribute.Arguments.Add(ConvertArgumentValue(customAttribute.ConstructorArguments[i], sb, settings));
 						}
 						if (customAttribute.HasNamedArguments) {
 							TypeDef resolvedAttributeType = attributeType.ResolveTypeDef();
@@ -2318,7 +2318,7 @@ namespace ICSharpCode.Decompiler.Ast {
 									memberName = IdentifierExpression.Create(namedArgument.Name, metadataTextColorProvider.GetColor((object)propertyReference ?? BoxedTextColor.InstanceProperty), true).WithAnnotation(propertyReference);
 								}
 
-								var argumentValue = ConvertArgumentValue(namedArgument.Argument, sb);
+								var argumentValue = ConvertArgumentValue(namedArgument.Argument, sb, settings);
 								attribute.Arguments.Add(new AssignmentExpression(memberName, argumentValue));
 							}
 						}
@@ -2383,12 +2383,12 @@ namespace ICSharpCode.Decompiler.Ast {
 			return null;
 		}
 
-		private static Expression ConvertArgumentValue(CAArgument argument, StringBuilder sb)
+		private static Expression ConvertArgumentValue(CAArgument argument, StringBuilder sb, DecompilerSettings settings)
 		{
 			if (argument.Value is IList<CAArgument> argumentValue) {
 				ArrayInitializerExpression arrayInit = new ArrayInitializerExpression();
 				for (int i = 0; i < argumentValue.Count; i++)
-					arrayInit.Elements.Add(ConvertArgumentValue(argumentValue[i], sb));
+					arrayInit.Elements.Add(ConvertArgumentValue(argumentValue[i], sb, settings));
 				ArraySigBase arrayType = argument.Type as ArraySigBase;
 				return new ArrayCreateExpression {
 					Type = ConvertType(arrayType != null ? arrayType.Next : argument.Type, sb),
@@ -2398,7 +2398,7 @@ namespace ICSharpCode.Decompiler.Ast {
 			}
 			if (argument.Value is CAArgument value) {
 				// occurs with boxed arguments
-				return ConvertArgumentValue(value, sb);
+				return ConvertArgumentValue(value, sb, settings);
 			}
 			var type = argument.Type.Resolve();
 			if (type != null && type.IsEnum && argument.Value != null) {
@@ -2434,7 +2434,7 @@ namespace ICSharpCode.Decompiler.Ast {
 			// If the enum couldn't be resolved (eg. missing reference assemblies when decompiling a
 			// .NET app from a folder that only contains its own dll), print an explicit cast so the
 			// attribute argument still compiles, eg. CharSet = (CharSet)1.
-			if (argument.Type is TypeSig argumentSig && argumentSig.IsValueType && !(argumentSig is CorLibTypeSig) &&
+			if (settings.AutoRefactorCode && argument.Type is TypeSig argumentSig && argumentSig.IsValueType && !(argumentSig is CorLibTypeSig) &&
 				(argument.Value is byte || argument.Value is sbyte || argument.Value is short || argument.Value is ushort ||
 				 argument.Value is int || argument.Value is uint || argument.Value is long || argument.Value is ulong))
 				return new PrimitiveExpression(argument.Value).CastTo(ConvertType(argument.Type, sb));

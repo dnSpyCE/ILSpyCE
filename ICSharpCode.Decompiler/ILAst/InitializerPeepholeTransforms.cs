@@ -41,7 +41,7 @@ namespace ICSharpCode.Decompiler.ILAst
 			// Roslyn emits array initializers as "newarr T; dup; ldtoken f; call RuntimeHelpers.InitializeArray".
 			// After ILAst inlining the store is nested in the call, so also handle
 			// "call InitializeArray(stloc v (newarr T N), ldtoken f)".
-			{
+			if (context.Settings.AutoRefactorCode) {
 				ILVariable v4;
 				IMethod methodRef;
 				ILExpression arg1, arg2;
